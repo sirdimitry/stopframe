@@ -19,7 +19,7 @@ struct ExportSettingsView: View {
                     Stepper("Качество JPEG: \(store.settings.jpegQuality)",value: $store.settings.jpegQuality,in: 1...100)
                 }
             }
-            Text("Видео → подпапка logo выбранной папки. Фото → рядом с оригиналом; пустой префикс заменяется на logo. Существующие файлы сохраняются.")
+            Text("Кадры и фото → подпапка logo рядом с исходниками или в указанной папке. Уже выбранная logo не дублируется. Оригиналы и существующие файлы не перезаписываются.")
                 .font(.caption).foregroundStyle(Palette.textSecondary)
         }.formStyle(.grouped).frame(width: 370,height: 330)
     }

@@ -8,6 +8,8 @@ struct Settings: Codable, Equatable {
     var exportPrefix: String = ""
     var prefixBeforeName: Bool = true
     var lastVideoFolder: SecureBookmark?
+    // Optional for decoding all existing settings without resetting them.
+    var exportFolderGrants: [SecureBookmark]?
     var logosFolder: SecureBookmark?
     var exportFormat: ExportFormat = .png
     var jpegQuality: Int = 95

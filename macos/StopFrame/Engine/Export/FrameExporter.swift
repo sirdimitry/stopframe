@@ -29,17 +29,18 @@ enum FrameExporter {
         let ext = settings.exportFormat == .png ? "png" : "jpg"
         let prefix = settings.exportPrefix.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/",with: "_").replacingOccurrences(of: "\\",with: "_")
         let fileName: String
-        let folder: URL
+        let folder = ExportDestination.logoFolder(in:destinationFolder)
         if video.isPhoto {
             let p = prefix.isEmpty ? "logo" : prefix
             let stem = sourceURL.deletingPathExtension().lastPathComponent
             fileName = (settings.prefixBeforeName ? "\(p)-\(stem)" : "\(stem)-\(p)") + ".\(ext)"
-            folder = sourceURL.deletingLastPathComponent()
         } else {
             fileName = ExportNaming.fileName(frameIndex: candidate.frameIndex,prefix: prefix,prefixBeforeName: settings.prefixBeforeName,extension: ext)
-            folder = destinationFolder.appendingPathComponent("logo",isDirectory: true)
         }
-        try FileManager.default.createDirectory(at: folder,withIntermediateDirectories: true)
+        // Do not follow an existing logo symlink into an unrelated directory.
+        if folder.standardizedFileURL != destinationFolder.standardizedFileURL,
+           (try? folder.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink)==true {throw FrameExportError.writeFailed}
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
         let encoded = NSMutableData()
         let type: UTType = settings.exportFormat == .png ? .png : .jpeg
         guard let destination = CGImageDestinationCreateWithData(encoded,type.identifier as CFString,1,nil) else { throw FrameExportError.encodingFailed }

@@ -4,7 +4,7 @@
 
 [English](README.md) · [Русский](README.ru.md)
 
-**StopFrame 0.1.1 is a native macOS application written in Swift and SwiftUI.** It uses AVFoundation, Apple Vision, Core Image and ImageIO to find sharp, distinct video frames, process photographs, add logo overlays and export images at their original resolution. Python, Qt and MediaPipe are not required by the native app.
+**StopFrame 0.1.3 is a native macOS application written in Swift and SwiftUI.** It uses AVFoundation, Apple Vision, Core Image and ImageIO to find sharp, distinct video frames, process photographs, add logo overlays and export images at their original resolution. The local ARM runtime and models are bundled; no separately installed Python or other dependencies are needed.
 
 The native version carries forward the workflows of Python release 0.0.19. Everything runs locally: no account, media uploads or network connection is needed for processing.
 
@@ -30,7 +30,7 @@ Logo templates are selected by the closest 16:9 / 4:3 family, including square a
 - **Review:** groups by source, Cmd/Shift selection, select all, batch exclusion, 90° clockwise rotation and optional HLG-to-Rec.709 color correction. Four rotations restore the original orientation; logos remain upright.
 - **Detail view:** Previous/Next across groups (Option+Left/Right), zoom and pan, HDR correction, rotation, logo side/aspect, drag or arrow-key positioning, exact offset/scale fields and reset. Edits immediately apply to cards and export. Labels stay on one line and logo choices fill the available width.
 - **Logo library:** PNG template matching by aspect, orientation and side; Settings and a review-toolbar shortcut; rescan to detect missing files; a 64 MiB decoded-logo cache.
-- **Export:** full-resolution PNG or JPEG, filename prefix before/after the name, JPEG quality and logo switch. Preferences live in a compact panel in review. Video frames go into the chosen folder's `logo` subfolder. Photos save beside their originals with their source name and a prefix (`logo` when blank). Atomic name reservation prevents overwriting originals or existing exports. The macOS sandbox asks for access to photo source folders when creating adjacent files.
+- **Export:** full-resolution PNG or JPEG, filename prefix before/after the name, JPEG quality and logo switch. Preferences live in a compact panel in review. Video stills and photos default to a `logo` subfolder of each original's parent. The export menu can select one common destination, and selecting a folder already named `logo` creates no extra level. Folder permissions are remembered. Photo naming and atomic no-overwrite protection are preserved.
 - **Native workspace:** SwiftUI controls, explicit empty/busy/error states, cancellation, accessible labels, keyboard actions, reduced-motion support and persistent session/settings.
 
 AVFoundation is the primary decoder. Bundled, independently built **FFmpeg/ffprobe 7.1** provide a local fallback for unsupported containers/codecs such as some AVI/MKV files. They do not depend on Homebrew. The release includes the exact FFmpeg source archive, build configuration and LGPL notices.

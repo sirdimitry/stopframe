@@ -41,8 +41,14 @@ struct RootView: View {
                 HStack {
                     Text("PNG / JPEG · исходное разрешение · оригиналы сохраняются").font(.caption).foregroundStyle(Palette.textSecondary)
                     Spacer()
-                    Button("Экспортировать \(appState.frameCandidates.filter(\.included).count) кадров…") { startExport() }
-                        .buttonStyle(.primary).disabled(isExporting || appState.frameCandidates.filter(\.included).isEmpty)
+                    Menu {
+                        Button("Рядом с исходниками") { startExport() }
+                        Button("Выбрать другую папку…") { startExport(chooseDestination:true) }
+                    } label: {
+                        Text("Экспортировать \(appState.frameCandidates.filter(\.included).count) кадров")
+                    } primaryAction: { startExport() }
+                    .buttonStyle(.primary).disabled(isExporting || appState.frameCandidates.filter(\.included).isEmpty)
+                    .help("По умолчанию в logo рядом с исходниками. Стрелка — выбрать другую папку.")
                 }.padding(16).background(Palette.bgSurface)
             }
         }
@@ -72,55 +78,84 @@ struct RootView: View {
     private func chooseFolder(title: String,at url: URL?) -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
-        panel.prompt = "Выбрать"; panel.message = title; panel.directoryURL = url
+        panel.prompt = "Сохранить в logo"; panel.message = title; panel.directoryURL = url
         return panel.runModal() == .OK ? panel.url : nil
     }
-    private func startExport() {
-        guard !isExporting else { return }
-        let pairs = appState.frameCandidates.filter(\.included).compactMap { c in appState.videos.first { $0.id == c.videoID }.map { (candidate: c,video: $0) } }
-        guard !pairs.isEmpty else { return }
-        var folder = URL(fileURLWithPath: NSTemporaryDirectory())
-        if pairs.contains(where: { !$0.video.isPhoto }) {
-            var bookmark = appState.settingsStore.settings.lastVideoFolder
-            guard let chosen = chooseFolder(title: "Кадры из видео будут сохранены в подпапку logo.",at: try? bookmark?.resolve()) else { return }
-            folder = chosen
+    private func startExport(chooseDestination:Bool=false) {
+        guard !isExporting else {return}
+        let pairs=appState.frameCandidates.filter(\.included).compactMap{c in appState.videos.first{$0.id==c.videoID}.map{(candidate:c,video:$0)}}
+        guard !pairs.isEmpty else{return}
+        let sourceFolders:[VideoItem.ID:URL]
+        do {sourceFolders=try ExportDestination.sourceFolders(videos:pairs.map(\.video))}
+        catch {appState.message="Не удалось определить исходную папку. Добавьте недоступные файлы заново.";return}
+        var bases:[URL]=[]
+        for pair in pairs {if let source=sourceFolders[pair.video.id],!bases.contains(where:{ExportDestination.same($0,source)}){bases.append(source)}}
+        guard let first=bases.first else{return}
+        var destinations=sourceFolders
+        var active:[URL]=[]
+        var committed=false
+        defer {if !committed {active.forEach{$0.stopAccessingSecurityScopedResource()}}}
+        var bookmarks=appState.settingsStore.settings.exportFolderGrants ?? []
+        func remember(_ url:URL) {
+            guard let mark=try? SecureBookmark(url:url) else{return}
+            bookmarks.removeAll{var old=$0;guard let path=try? old.resolve() else{return true};return ExportDestination.same(path,url)}
+            bookmarks.append(mark);if bookmarks.count>24{bookmarks=Array(bookmarks.suffix(24))}
         }
-        // The sandbox requires folder grants to create siblings of photo originals.
-        var photoFolders: [URL] = []
-        for pair in pairs where pair.video.isPhoto {
-            var bookmark = pair.video.bookmark
-            guard let url = try? bookmark.resolve() else { continue }
-            let parent = url.deletingLastPathComponent()
-            if !photoFolders.contains(parent) { photoFolders.append(parent) }
+        func activate(_ url:URL) -> Bool {
+            if active.contains(where:{ExportDestination.same($0,url)}){return true}
+            guard url.startAccessingSecurityScopedResource() else{return false}
+            active.append(url);return true
         }
-        var grants = [folder]
-        for parent in photoFolders {
-            guard let chosen = chooseFolder(title: "Разрешите сохранение фотографий рядом с оригиналами: выберите папку «\(parent.lastPathComponent)».",at: parent) else { return }
-            guard chosen.standardizedFileURL == parent.standardizedFileURL else {
-                appState.message = "Для сохранения рядом с фотографиями выберите их исходную папку. Экспорт не начат."; return
+        func existingGrant(for target:URL)->Bool {
+            if active.contains(where:{ExportDestination.covers(grant:$0,target:target)}){return true}
+            var stored=bookmarks
+            if let original=appState.settingsStore.settings.lastVideoFolder{stored.append(original)}
+            for var mark in stored.reversed() {
+                guard let url=try? mark.resolve(),ExportDestination.covers(grant:url,target:target) else{continue}
+                if activate(url){return true}
             }
-            grants.append(chosen)
+            return false
         }
-        isExporting = true; exportDone = 0; exportTotal = pairs.count; exportErrors = []
-        let settings = appState.settingsStore.settings
-        exportTask = Task {
-            let active = grants.filter { $0.startAccessingSecurityScopedResource() }
-            defer { for url in active { url.stopAccessingSecurityScopedResource() } }
-            let exporter = BatchExporter()
-            let stream = await exporter.run(candidates: pairs,settings: settings,destinationFolder: folder)
+        func chooseCommon(start:URL)->URL? {
+            guard let chosen=chooseFolder(title:"Внутри выбранной папки будет создана папка logo. Можно выбрать исходную или любую другую папку.",at:start) else{return nil}
+            _=activate(chosen);remember(chosen);return chosen
+        }
+        if chooseDestination {
+            guard let chosen=chooseCommon(start:first) else{return}
+            destinations=Dictionary(pairs.map{($0.video.id,chosen)},uniquingKeysWith:{a,_ in a})
+        } else if bases.count==1 && !existingGrant(for:first) {
+            // File-level grants do not grant writes to sibling files. The panel
+            // starts in the actual source folder, and any deliberate override
+            // applies consistently to BOTH photos and video frames.
+            guard let chosen=chooseCommon(start:first) else{return}
+            destinations=Dictionary(pairs.map{($0.video.id,chosen)},uniquingKeysWith:{a,_ in a})
+        } else {
+            for base in bases where !existingGrant(for:base) {
+                guard let chosen=chooseFolder(title:"Разрешите сохранение в logo рядом с исходниками: выберите «\(base.lastPathComponent)». Для общей папки используйте «Выбрать другую папку…».",at:base) else{return}
+                guard ExportDestination.same(chosen,base) else{appState.message="Экспорт не начат: для каждой исходной папки нужен отдельный доступ. Выберите общую папку через меню экспорта.";return}
+                _=activate(chosen);remember(chosen)
+            }
+        }
+        appState.settingsStore.settings.exportFolderGrants=bookmarks
+        isExporting=true;exportDone=0;exportTotal=pairs.count;exportErrors=[]
+        let settings=appState.settingsStore.settings,scopes=active,resolved=destinations
+        committed=true
+        exportTask=Task {
+            defer{scopes.forEach{$0.stopAccessingSecurityScopedResource()}}
+            let exporter=BatchExporter();let stream=await exporter.run(candidates:pairs,settings:settings,destinationFolders:resolved)
+            var written:[URL]=[]
             for await event in stream {
-                if Task.isCancelled { break }
+                if Task.isCancelled{break}
                 switch event {
-                case .progress(let done,let total): exportDone = done; exportTotal = total
-                case .failure(let error): exportErrors.append(error)
-                case .finished: break
+                case .progress(let done,let total):exportDone=done;exportTotal=total
+                case .failure(let error):exportErrors.append(error)
+                case .finished(let folders):written=folders
                 }
             }
-            isExporting = false
-            appState.message = Task.isCancelled ? "Экспорт остановлен. Уже сохранённые файлы остались на диске." : "Экспорт завершён: \(exportDone-exportErrors.count) из \(exportTotal)." + (exportErrors.isEmpty ? "" : " Ошибки: " + exportErrors.joined(separator: "; "))
-            if !Task.isCancelled, exportErrors.isEmpty {
-                NSWorkspace.shared.open(photoFolders.first ?? folder.appendingPathComponent("logo"))
-            }
+            isExporting=false
+            let locations=written.count==1 ? " Папка: \(written[0].path)" : written.isEmpty ? "" : " Сохранено в \(written.count) папок logo рядом с исходниками."
+            appState.message=Task.isCancelled ? "Экспорт остановлен. Уже сохранённые файлы остались на диске." : "Экспорт завершён: \(exportDone-exportErrors.count) из \(exportTotal)."+locations+(exportErrors.isEmpty ? "" : " Ошибки: "+exportErrors.joined(separator:"; "))
+            if !Task.isCancelled,let folder=written.first{NSWorkspace.shared.open(folder)}
         }
     }
 }

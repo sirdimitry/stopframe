@@ -73,6 +73,28 @@ struct CheckFailed: Error { let message: String }
         try check(exported.width == 96 && exported.height == 160,"export rotates source at full resolution")
         try check(output1 != output2 && output1.lastPathComponent == "logo-original.png","photo names and collision suffix")
         try check(try Data(contentsOf: photo) == originalData,"original never overwritten")
+        try check(output1.deletingLastPathComponent().standardizedFileURL==root.appendingPathComponent("logo",isDirectory:true).standardizedFileURL,"photo respects selected export folder")
+        let sameLogo=try await FrameExporter.export(candidate:candidate,video:source,settings:exportSettings,destinationFolder:root.appendingPathComponent("logo",isDirectory:true))
+        try check(sameLogo.deletingLastPathComponent().lastPathComponent=="logo" && sameLogo.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL==root.standardizedFileURL,"existing logo directory is not nested")
+        let sourceA=root.appendingPathComponent("source-A",isDirectory:true),sourceB=root.appendingPathComponent("source-B",isDirectory:true)
+        try FileManager.default.createDirectory(at:sourceA,withIntermediateDirectories:true);try FileManager.default.createDirectory(at:sourceB,withIntermediateDirectories:true)
+        let a=sourceA.appendingPathComponent("a.png"),b=sourceB.appendingPathComponent("b.png");try FileManager.default.copyItem(at:photo,to:a);try FileManager.default.copyItem(at:photo,to:b)
+        var videoA=source,videoB=source;videoA.id=UUID();videoB.id=UUID();videoA.bookmark=try SecureBookmark(url:a);videoB.bookmark=try SecureBookmark(url:b);videoA.fileName="a.png";videoB.fileName="b.png"
+        var frameA=candidate,frameB=candidate;frameA.videoID=videoA.id;frameB.videoID=videoB.id
+        let bases=try ExportDestination.sourceFolders(videos:[videoA,videoB]);try check(bases[videoA.id]?.standardizedFileURL==sourceA.standardizedFileURL && bases[videoB.id]?.standardizedFileURL==sourceB.standardizedFileURL,"each original parent used, not last opened folder")
+        let mixed=await BatchExporter().run(candidates:[(frameA,videoA),(frameB,videoB)],settings:exportSettings,destinationFolders:bases)
+        var writtenFolders:[URL]=[]
+        for await event in mixed{if case .finished(let folders)=event{writtenFolders=folders}}
+        try check(writtenFolders.count==2 && FileManager.default.fileExists(atPath:sourceA.appendingPathComponent("logo/logo-a.png").path) && FileManager.default.fileExists(atPath:sourceB.appendingPathComponent("logo/logo-b.png").path),"multi-source export into each logo directory")
+        let common=root.appendingPathComponent("chosen",isDirectory:true);try FileManager.default.createDirectory(at:common,withIntermediateDirectories:true)
+        let explicit=await BatchExporter().run(candidates:[(frameA,videoA),(frameB,videoB)],settings:exportSettings,destinationFolder:common)
+        var commonFolders:[URL]=[];for await event in explicit{if case .finished(let folders)=event{commonFolders=folders}}
+        try check(commonFolders.count==1 && FileManager.default.fileExists(atPath:common.appendingPathComponent("logo/logo-a.png").path) && FileManager.default.fileExists(atPath:common.appendingPathComponent("logo/logo-b.png").path),"explicit common folder overrides source paths")
+        try check(!ExportDestination.covers(grant:sourceA,target:root.appendingPathComponent("source-AB")),"scope coverage requires whole path components")
+        let symlinkBase=root.appendingPathComponent("symlink-base",isDirectory:true);try FileManager.default.createDirectory(at:symlinkBase,withIntermediateDirectories:true);try FileManager.default.createSymbolicLink(at:symlinkBase.appendingPathComponent("logo"),withDestinationURL:sourceA)
+        var rejectedLink=false;do{_ = try await FrameExporter.export(candidate:frameA,video:videoA,settings:exportSettings,destinationFolder:symlinkBase)}catch{rejectedLink=true}
+        try check(rejectedLink,"logo symlink cannot redirect export")
+
         for _ in 0..<3 { model.rotateSelected() }
         try check(state.frameCandidates.allSatisfy { $0.turns == 0 },"four rotations restore orientation")
         var legacyCandidate = try JSONSerialization.jsonObject(with: JSONEncoder().encode(state.frameCandidates[0])) as! [String: Any]
