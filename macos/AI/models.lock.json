@@ -1,0 +1,130 @@
+{
+  "clip-laion/README.md": {
+    "bytes": 7464,
+    "sha256": "d0600101ba66849bd84eeae14e0b1ccd56cd962ea94aec5d60c415d9ce4e5f28"
+  },
+  "clip-laion/config.json": {
+    "bytes": 4355,
+    "sha256": "1284cbff35169abb23a1c5525a8b0f543c7bd191d4b9aed63880c1571bc4191c"
+  },
+  "clip-laion/merges.txt": {
+    "bytes": 524618,
+    "sha256": "f1cd414c2d113a28b296afc0fd66ae854c0e0c34d5de373a2f5b7f62e0c02344"
+  },
+  "clip-laion/model.safetensors": {
+    "bytes": 605157884,
+    "sha256": "74813fbcdc750f235c9784c367ca1394d2a5c25eb0aac92761752ac239db7cff"
+  },
+  "clip-laion/preprocessor_config.json": {
+    "bytes": 316,
+    "sha256": "910e70b3956ac9879ebc90b22fb3bc8a75b6a0677814500101a4c072bd7857bd"
+  },
+  "clip-laion/special_tokens_map.json": {
+    "bytes": 389,
+    "sha256": "f8c0d6c39aee3f8431078ef6646567b0aba7f2246e9c54b8b99d55c22b707cbf"
+  },
+  "clip-laion/tokenizer.json": {
+    "bytes": 2224041,
+    "sha256": "b556ac8c99757ffb677208af34bc8c6721572114111a6e0aaf5fa69ff0b8d842"
+  },
+  "clip-laion/tokenizer_config.json": {
+    "bytes": 904,
+    "sha256": "e19f34ef773563fb695f96cfcae1e4c7b112ab6ad532f6962061df5242d924f0"
+  },
+  "clip-laion/vocab.json": {
+    "bytes": 862328,
+    "sha256": "5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363"
+  },
+  "face_landmarker.task": {
+    "bytes": 3758596,
+    "sha256": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+  },
+  "qwen4/README.md": {
+    "bytes": 572,
+    "sha256": "d0761303276b99006238f4a2c88f153109025c796b5e929145985b05700d1042"
+  },
+  "qwen4/added_tokens.json": {
+    "bytes": 707,
+    "sha256": "c0284b582e14987fbd3d5a2cb2bd139084371ed9acbae488829a1c900833c680"
+  },
+  "qwen4/chat_template.json": {
+    "bytes": 5502,
+    "sha256": "6f8a6a55027e3da5160105556cda5dd69f6423f1c32645f6730d32de7773d0c4"
+  },
+  "qwen4/config.json": {
+    "bytes": 7137,
+    "sha256": "07406d087dfb8a8849427a4da81bc9edd1dd942e518493629b5a983169b47820"
+  },
+  "qwen4/generation_config.json": {
+    "bytes": 269,
+    "sha256": "8469742d1fce0de951c8909b26a2c0c0d8490837ce476efb114da9e0cefc4d44"
+  },
+  "qwen4/merges.txt": {
+    "bytes": 1671853,
+    "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+  },
+  "qwen4/model.safetensors": {
+    "bytes": 3093767283,
+    "sha256": "90eeb02604181dbcccd0a30a1f550a4a8928ca7dcbee4aee1449239306cfdfca"
+  },
+  "qwen4/model.safetensors.index.json": {
+    "bytes": 64742,
+    "sha256": "58a7841d7bff2548dd91577d216274a83cf1b500bc6a534b809d6c1b1707cf2b"
+  },
+  "qwen4/preprocessor_config.json": {
+    "bytes": 782,
+    "sha256": "93585062a80db5e8ca038efc7726a3e6411d9db948472d81d63c6303993be8c5"
+  },
+  "qwen4/special_tokens_map.json": {
+    "bytes": 613,
+    "sha256": "76862e765266b85aa9459767e33cbaf13970f327a0e88d1c65846c2ddd3a1ecd"
+  },
+  "qwen4/tokenizer.json": {
+    "bytes": 11422654,
+    "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+  },
+  "qwen4/tokenizer_config.json": {
+    "bytes": 5445,
+    "sha256": "81ec7bb9530159b326c0bef1d0b6c33d392090524014ea3f0123a3c1eb9c2af5"
+  },
+  "qwen4/video_preprocessor_config.json": {
+    "bytes": 817,
+    "sha256": "59c5c9eb52182eb14c06ffb10ca9effd29adce5f238a95de23ca14a38dbd2cb1"
+  },
+  "qwen4/vocab.json": {
+    "bytes": 2776833,
+    "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+  },
+  "siglip2/README.md": {
+    "bytes": 3375,
+    "sha256": "3dab28ee04f108b1b1c8af6a9f0451cf1a6fff67dfba3dddfe16ca6dc1018214"
+  },
+  "siglip2/config.json": {
+    "bytes": 276,
+    "sha256": "b1b2481aa448d0cd29001bcf5244e72fa8f916dd8348bd18abf9e5533105b96c"
+  },
+  "siglip2/model.safetensors": {
+    "bytes": 1501968264,
+    "sha256": "ed72c0ace85020ae610fc817c2538b9cae5a477b012a50859c60af5b3ad30857"
+  },
+  "siglip2/preprocessor_config.json": {
+    "bytes": 394,
+    "sha256": "fb2817d3523ca3b666c859f15320c7138416bc38ffc515e2963f78c868c51c90"
+  },
+  "siglip2/special_tokens_map.json": {
+    "bytes": 636,
+    "sha256": "baec30ea10906f16adb8c18af7a34023002c1746542612b8b41c9f09e1351351"
+  },
+  "siglip2/tokenizer.json": {
+    "bytes": 34363039,
+    "sha256": "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322"
+  },
+  "siglip2/tokenizer.model": {
+    "bytes": 4241003,
+    "sha256": "61a7b147390c64585d6c3543dd6fc636906c9af3865a5548f27f31aee1d4c8e2"
+  },
+  "siglip2/tokenizer_config.json": {
+    "bytes": 47164,
+    "sha256": "14afe629fe4959b9e0d51e1852b8d9f7ad074f90a1a7125a4fcdd17f06e78fc8"
+  }
+}

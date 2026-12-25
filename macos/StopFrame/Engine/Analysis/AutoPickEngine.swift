@@ -1,5 +1,6 @@
 import AVFoundation
 import Vision
+import Foundation
 
 enum AutoPickEvent: Sendable {
     case progress(done: Int, total: Int)
@@ -10,8 +11,10 @@ enum AutoPickEvent: Sendable {
 
 actor AutoPickEngine {
     private let faceAnalyzer: @Sendable (CGImage) -> FaceQualityResult?
-    init(faceAnalyzer: @escaping @Sendable (CGImage) -> FaceQualityResult? = { FaceQualityAnalyzer.analyze($0) }) {
-        self.faceAnalyzer = faceAnalyzer
+    private let useAI: Bool
+    init() { self.faceAnalyzer = { FaceQualityAnalyzer.analyze($0) }; self.useAI = true }
+    init(faceAnalyzer: @escaping @Sendable (CGImage) -> FaceQualityResult?) {
+        self.faceAnalyzer = faceAnalyzer; self.useAI = false
     }
     static let minPicks = 1
     static let maxPicks = Int(Int32.max)
@@ -23,9 +26,28 @@ actor AutoPickEngine {
     func run(videos: [VideoItem], targetCount: Int, settings: Settings = .empty) -> AsyncStream<AutoPickEvent> {
         AsyncStream { continuation in
             let task = Task {
+                var worker:AIWorker? = nil
+                if useAI, let root=AIWorker.resources {
+                    continuation.yield(.status("Подготовка локальных моделей…"))
+                    do {let ai=try AIWorker(root:root);try await ai.hello();worker=ai}
+                    catch {if !Task.isCancelled {continuation.yield(.warning("Расширенный анализ недоступен. Используется обычный отбор Vision."))}}
+                } else if useAI, Bundle.main.bundleURL.pathExtension=="app" {
+                    continuation.yield(.warning("Модели расширенного отбора не найдены. Используется обычный отбор Vision."))
+                }
+                defer {worker?.stop()}
                 for (index, video) in videos.enumerated() {
                     if Task.isCancelled { break }
-                    let candidates = await pickFrames(for: video, targetCount: max(1,targetCount), settings: settings, emit: { continuation.yield($0) })
+                    var candidates:[FrameCandidate] = []
+                    if let ai=worker {
+                        do {candidates=try await SmartPickEngine.pick(video:video,targetCount:max(1,targetCount),settings:settings,worker:ai,emit:{continuation.yield($0)})}
+                        catch {
+                            ai.stop();worker=nil
+                            if !Task.isCancelled {
+                                continuation.yield(.warning("Нейросетевой отбор прерван. Этот файл проверяется обычным алгоритмом Vision."))
+                                candidates=await pickFrames(for:video,targetCount:max(1,targetCount),settings:settings,emit:{continuation.yield($0)})
+                            }
+                        }
+                    } else {candidates=await pickFrames(for:video,targetCount:max(1,targetCount),settings:settings,emit:{continuation.yield($0)})}
                     if Task.isCancelled { break }
                     continuation.yield(.videoCompleted(video: video, candidates: candidates))
                     continuation.yield(.progress(done: index+1, total: videos.count))

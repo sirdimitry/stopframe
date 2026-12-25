@@ -31,6 +31,13 @@ struct CheckFailed: Error { let message: String }
             CGImageDestinationAddImage(d,image,[kCGImagePropertyOrientation: orientation] as CFDictionary)
             guard CGImageDestinationFinalize(d) else { throw CheckFailed(message: "write fixture") }
         }
+        try check(abs(SmartPickEngine.embeddingDistance([1,0],[1,0]))<0.0001,"semantic identity distance")
+        try check(abs(SmartPickEngine.embeddingDistance([1,0],[0,1])-1)<0.0001,"different semantic vectors")
+        let blendA=scene(999),blendB=scene(12345)
+        let blendContext=CGContext(data:nil,width:160,height:96,bitsPerComponent:8,bytesPerRow:640,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+        blendContext.draw(blendA,in:CGRect(x:0,y:0,width:160,height:96));blendContext.setAlpha(0.5);blendContext.draw(blendB,in:CGRect(x:0,y:0,width:160,height:96))
+        try check(SmartPickEngine.isBlend(FrameFingerprint(blendA),FrameFingerprint(blendContext.makeImage()!),FrameFingerprint(blendB)),"linear dissolve rejected")
+        try check(!SmartPickEngine.isBlend(FrameFingerprint(blendA),FrameFingerprint(blendA),FrameFingerprint(blendB)),"clean shot before cut accepted")
         let photo = media.appendingPathComponent("original.png")
         try write(scene(1),photo)
         let oriented = media.appendingPathComponent("oriented.png")

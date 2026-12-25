@@ -5,6 +5,9 @@ import os,plistlib,re,shutil,subprocess
 from build_ffmpeg import build
 ROOT=Path(__file__).resolve().parents[2]
 def main():
+    ai=Path(os.environ.get('STOPFRAME_AI_DIR',str(ROOT/'build/ai-runtime'))).resolve()
+    if not (ai/'worker.py').is_file():
+        raise SystemExit('Prepare the pinned offline AI runtime: python3 macos/AI/build_runtime.py --output build/ai-runtime')
     build()
     version=(ROOT/'VERSION').read_text().strip()
     project=ROOT/'macos/StopFrame.xcodeproj/project.pbxproj'
@@ -22,6 +25,7 @@ def main():
     app=out/'StopFrame Native (N).app'
     if app.exists():shutil.rmtree(app)
     shutil.copytree(built,app,symlinks=True)
+    subprocess.run([os.environ.get('PYTHON','python3'),str(ROOT/'macos/AI/package_runtime.py'),'--ai',str(ai),'--app',str(app)],check=True)
     subprocess.run(['codesign','--verify','--deep','--strict',str(app)],check=True)
     print('Native application:',app)
 if __name__=='__main__':main()

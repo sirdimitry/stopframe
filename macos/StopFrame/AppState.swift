@@ -104,6 +104,7 @@ final class AppState {
         let settings = settingsStore.settings
         autoPickTask = Task {
             let engine = AutoPickEngine()
+            var found = 0
             let stream = await engine.run(videos: sources, targetCount: count, settings: settings)
             for await event in stream {
                 guard !Task.isCancelled, generation == sessionID else { break }
@@ -115,11 +116,12 @@ final class AppState {
                     guard videos.contains(where: { $0.id == video.id }) else { continue }
                     frameCandidates.removeAll { $0.videoID == video.id && $0.origin == .auto }
                     frameCandidates.append(contentsOf: candidates)
+                    found += candidates.count
                 }
             }
             if generation == sessionID, !Task.isCancelled {
                 isAnalyzing = false
-                analysisStatus = "Готово: обработано \(analysisDone) из \(analysisTotal). Результат доступен в разделе «Кадры и экспорт»."
+                analysisStatus = "Готово: обработано \(analysisDone) из \(analysisTotal), найдено \(found) кадров. Результат в разделе «Кадры и экспорт»."
             }
         }
     }
