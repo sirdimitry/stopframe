@@ -58,6 +58,46 @@ struct CheckFailed: Error { let message: String }
         state.videos = []; state.frameCandidates = []
         await state.importFiles([photo,oriented,photo])
         try check(state.videos.count == 2 && state.frameCandidates.count == 2,"batch photo import, immediate frames, no duplicate source")
+        let bulk = root.appendingPathComponent("bulk", isDirectory: true)
+        try FileManager.default.createDirectory(at: bulk, withIntermediateDirectories: true)
+        // Uniquely named camera-like images, no original user media.
+        var largePhotos: [URL] = []
+        let largeImage = CGContext(data: nil, width: 3984, height: 2656, bitsPerComponent: 8, bytesPerRow: 3984*4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()!
+        let template = bulk.appendingPathComponent("template.JPG")
+        let bulkJPEG = CGImageDestinationCreateWithURL(template as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(bulkJPEG, largeImage, nil)
+        guard CGImageDestinationFinalize(bulkJPEG) else { throw CheckFailed(message: "bulk JPEG fixture") }
+        largePhotos.append(template)
+        for i in 1..<636 {
+            let url = bulk.appendingPathComponent(String(format: "BACH%04d.JPG", i))
+            try FileManager.default.copyItem(at: template, to: url)
+            largePhotos.append(url)
+        }
+        let bulkState = AppState()
+        bulkState.videos = []; bulkState.frameCandidates = []
+        let started = Date()
+        let bulkImport = Task { await bulkState.importFiles(largePhotos + [largePhotos[0], largePhotos[100]]) }
+        while bulkState.frameCandidates.isEmpty && !bulkImport.isCancelled { await Task.yield() }
+        try check(bulkState.isImporting && bulkState.frameCandidates.count < 636, "first photos available during active import")
+        let firstSource = bulkState.videos[0], firstFrame = bulkState.frameCandidates[0]
+        var interimSettings = Settings.empty; interimSettings.exportIncludeLogo = false
+        let interim = try await FrameExporter.export(candidate: firstFrame, video: firstSource, settings: interimSettings, destinationFolder: root.appendingPathComponent("early-export"))
+        try check(FileManager.default.fileExists(atPath: interim.path), "already imported photo can export during background import")
+        await bulkImport.value
+        let seconds = Date().timeIntervalSince(started)
+        print("BENCH 636 JPEG 3984×2656 import + first full-resolution export: \(String(format: "%.3f", seconds)) s")
+        try check(bulkState.videos.count == 636 && bulkState.frameCandidates.count == 636 && !bulkState.isImporting && bulkState.importDone == bulkState.importTotal, "636-photo import completes, no duplicates, progress ends")
+        try check(bulkState.videos.allSatisfy { $0.width == 3984 && $0.height == 2656 }, "bulk metadata keeps full original dimensions")
+        await bulkState.importFiles([largePhotos[0],largePhotos[635]])
+        try check(bulkState.videos.count == 636 && bulkState.frameCandidates.count == 636, "duplicate sources skipped across import batches")
+        await bulkState.addVideoFolder(url: bulk)
+        try check(bulkState.videos.count == 636 && bulkState.frameCandidates.count == 636 && !bulkState.isImporting && bulkState.importDone == bulkState.importTotal, "folder import resets and completes with correct progress")
+        let bulkModel = ScreenshotsViewModel(appState: bulkState)
+        bulkModel.selectAll()
+        try check(bulkModel.groupedCandidates.count == 636 && bulkModel.selectedIDs.count == 636, "bulk photo review groups and selection preserved")
+        let review = bulkModel.flattenedOrder
+        try check(bulkModel.excludeAndNext(review[43]) == review[44] && bulkModel.selectedIDs == [review[44]] && bulkState.videos.count == 636 && FileManager.default.fileExists(atPath: largePhotos[43].path), "detail exclusion selects next without deleting original")
+        try check(bulkModel.excludeAndNext(review.last!) == review[634] && !bulkModel.flattenedOrder.contains(review.last!), "detail exclusion at end selects previous")
         try check(state.frameCandidates[0].logoPlacement.slotKey.aspect == .sixteenNine,"wide cropped photos use nearest 16:9 logo family")
         let model = ScreenshotsViewModel(appState: state)
         model.selectAll(); model.rotateSelected()

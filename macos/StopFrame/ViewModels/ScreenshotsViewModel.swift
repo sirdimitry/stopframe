@@ -28,12 +28,13 @@ final class ScreenshotsViewModel {
             byVideo[candidate.videoID, default: []].append(candidate)
         }
 
-        for candidate in included where !groupOrder.contains(candidate.videoID) {
+        var seen = Set(groupOrder)
+        for candidate in included where seen.insert(candidate.videoID).inserted {
             groupOrder.append(candidate.videoID)
         }
-
+        let sources = Dictionary(appState.videos.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return groupOrder.compactMap { videoID in
-            guard let video = appState.videos.first(where: { $0.id == videoID }),
+            guard let video = sources[videoID],
                   let candidates = byVideo[videoID], !candidates.isEmpty
             else { return nil }
             return (video, candidates)
@@ -43,7 +44,7 @@ final class ScreenshotsViewModel {
     /// Flattened order used for Shift-click ranges — all of one video's
     /// cards stay contiguous, so a range never jumps into another video's
     /// cards regardless of the actual interleaved capture order.
-    private var flattenedOrder: [FrameCandidate.ID] {
+    var flattenedOrder: [FrameCandidate.ID] {
         groupedCandidates.flatMap { $0.candidates.map(\.id) }
     }
 
@@ -101,6 +102,17 @@ final class ScreenshotsViewModel {
         guard let index = appState.frameCandidates.firstIndex(where: { $0.id == id }) else { return }
         appState.frameCandidates[index].included = false
         selectedIDs.remove(id)
+    }
+
+    /// Excluding in the detail viewer advances to the next visible photo,
+    /// or the preceding one at the end. Originals remain untouched.
+    func excludeAndNext(_ id: FrameCandidate.ID) -> FrameCandidate.ID? {
+        let order = flattenedOrder
+        guard let index = order.firstIndex(of: id) else { return nil }
+        let next = index + 1 < order.count ? order[index + 1] : (index > 0 ? order[index - 1] : nil)
+        toggleExclude(id)
+        if let next { selectOnly(next) }
+        return next
     }
 
     /// "On" only when every selected candidate already has the flag set —

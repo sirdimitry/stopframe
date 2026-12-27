@@ -3,6 +3,7 @@ import SwiftUI
 struct FrameDetailDialog: View {
     let candidateID: FrameCandidate.ID
     let video: VideoItem
+    let viewModel: ScreenshotsViewModel
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
     @State private var activeID: UUID?
@@ -14,17 +15,13 @@ struct FrameDetailDialog: View {
     @State private var dragStart: CGPoint?
     @State private var errorText = ""
     @FocusState private var logoFocused: Bool
+    @FocusState private var previewFocused: Bool
 
     private var currentID: UUID { activeID ?? candidateID }
     private var index: Int? { appState.frameCandidates.firstIndex { $0.id == currentID && $0.included } }
     private var candidate: FrameCandidate? { index.map { appState.frameCandidates[$0] } }
     private var source: VideoItem? { candidate.flatMap { c in appState.videos.first { $0.id == c.videoID } } }
-    private var order: [UUID] {
-        let included = appState.frameCandidates.filter(\.included)
-        var groups: [UUID] = []
-        for c in included where !groups.contains(c.videoID) { groups.append(c.videoID) }
-        return groups.flatMap { id in included.filter { $0.videoID == id }.map(\.id) }
-    }
+    private var order: [UUID] { viewModel.flattenedOrder }
     private var position: Int { order.firstIndex(of: currentID) ?? 0 }
     private var renderKey: String { "\(currentID)|\(candidate?.hdrFix ?? false)|\(candidate?.turns ?? 0)" }
     private var logoKey: LogoLoadIdentity? {
@@ -39,13 +36,7 @@ struct FrameDetailDialog: View {
                     Text("\(position+1) из \(order.count) · изменения сохраняются сразу").font(.caption).foregroundStyle(Palette.textSecondary)
                 }
                 Spacer()
-                Button { navigate(-1) } label: { Label("Предыдущий",systemImage: "chevron.left") }
-                    .disabled(position == 0).keyboardShortcut(.leftArrow,modifiers: .option)
-                Button { navigate(1) } label: {
-                    HStack(spacing: 8) { Text("Следующий"); Image(systemName: "chevron.right") }
-                }.accessibilityLabel("Следующий")
-                    .disabled(position >= order.count-1).keyboardShortcut(.rightArrow,modifiers: .option)
-                Button("Готово") { dismiss() }.buttonStyle(.primary).keyboardShortcut(.defaultAction)
+                Button("Готово") { dismiss() }.buttonStyle(.primary).keyboardShortcut(.cancelAction)
             }
             preview.frame(minHeight: 240,maxHeight: .infinity)
             if !errorText.isEmpty { Text(errorText).foregroundStyle(Palette.danger).textSelection(.enabled) }
@@ -61,11 +52,6 @@ struct FrameDetailDialog: View {
             HStack(spacing: 20) {
                 Text("Шаблон логотипа").foregroundStyle(Palette.textSecondary).fixedSize()
                 HStack(spacing: 10) {
-                    Text("Сторона").fixedSize()
-                    ChoiceStrip(title: "Сторона",options: [("Слева",LogoSide.left),("Справа",LogoSide.right)],selection: slotBinding(\.side,default: .left))
-                        .frame(maxWidth: .infinity)
-                }.frame(maxWidth: .infinity)
-                HStack(spacing: 10) {
                     Text("Пропорции").fixedSize()
                     ChoiceStrip(title: "Пропорции",options: [("4:3",AspectClass.fourThree),("16:9",AspectClass.sixteenNine)],selection: slotBinding(\.aspect,default: .sixteenNine))
                         .frame(maxWidth: .infinity)
@@ -74,11 +60,12 @@ struct FrameDetailDialog: View {
             adjustment("Смещение X",value: placementBinding(\.offsetX),range: -8000...8000,step: 1,reset: 0)
             adjustment("Смещение Y",value: placementBinding(\.offsetY),range: -8000...8000,step: 1,reset: 0)
             adjustment("Масштаб",value: scaleBinding,range: 0.05...5,step: 0.01,reset: 1)
-            Text("Перетащите логотип или задайте точные значения. При увеличении перетаскивайте изображение. Alt + ← / → — соседний кадр.")
+            Text("← / → — соседний кадр · ↑ / ↓ — логотип слева / справа · Esc — закрыть. Выберите логотип для точного перемещения.")
                 .font(.caption).foregroundStyle(Palette.textSecondary)
         }
         .padding(20).frame(minWidth: 820,idealWidth: 960,minHeight: 650,idealHeight: 760)
         .background(Palette.bgApp).foregroundStyle(Palette.textPrimary)
+        .onAppear { previewFocused = true }
         .task(id: renderKey) { await render() }
         .task(id: logoKey) { await renderLogo() }
     }
@@ -127,7 +114,45 @@ struct FrameDetailDialog: View {
             .simultaneousGesture(MagnifyGesture().onChanged { zoom = min(8,max(1,$0.magnification)) })
             .onTapGesture(count: 2) { zoom = 1; pan = .zero; panStart = .zero }
             .clipped()
+            .focusable().focused($previewFocused)
+            .focusEffectDisabled()
+            .onKeyPress(.leftArrow) { navigate(-1); return .handled }
+            .onKeyPress(.rightArrow) { navigate(1); return .handled }
+            .onKeyPress(.upArrow) { setSide(.left); return .handled }
+            .onKeyPress(.downArrow) { setSide(.right); return .handled }
+            .onTapGesture { previewFocused = true }
+            .overlay(alignment: .bottom) {
+                HStack(spacing: 8) {
+                    overlayButton("chevron.left", title: "Предыдущий кадр (←)") { navigate(-1) }
+                        .disabled(position == 0).keyboardShortcut(.leftArrow, modifiers: .option)
+                    ChoiceStrip(title: "Сторона логотипа", options: [("Слева", LogoSide.left), ("Справа", LogoSide.right)], selection: Binding(get: { candidate?.logoPlacement.slotKey.side ?? .left }, set: { setSide($0) }))
+                        .frame(width: 174)
+                    overlayButton("chevron.right", title: "Следующий кадр (→)") { navigate(1) }
+                        .disabled(position >= order.count - 1).keyboardShortcut(.rightArrow, modifiers: .option)
+                }.padding(6).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    .padding(12)
+            }
+            .overlay(alignment: .topTrailing) {
+                overlayButton("xmark", title: "Исключить из экспорта (исходник останется)") { excludeCurrent() }
+                    .padding(12)
+            }
         }.clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+    private func overlayButton(_ icon: String, title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 15, weight: .semibold))
+                .frame(width: 34, height: 34)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).foregroundStyle(.white).help(title).accessibilityLabel(title)
+    }
+    private func setSide(_ side: LogoSide) {
+        update { $0.logoPlacement.slotKey.side = side }
+        previewFocused = true
+    }
+    private func excludeCurrent() {
+        guard let next = viewModel.excludeAndNext(currentID) else { dismiss(); return }
+        show(next)
     }
     private func adjustment(_ title: String,value: Binding<Double>,range: ClosedRange<Double>,step: Double,reset: Double) -> some View {
         HStack {
@@ -163,7 +188,11 @@ struct FrameDetailDialog: View {
     }
     private func navigate(_ delta: Int) {
         guard order.indices.contains(position+delta) else { return }
-        activeID = order[position+delta]; zoom = 1; pan = .zero; panStart = .zero
+        show(order[position+delta])
+    }
+    private func show(_ id: UUID) {
+        activeID = id; viewModel.selectOnly(id); zoom = 1; pan = .zero; panStart = .zero
+        previewFocused = true
     }
     private func render() async {
         baseImage = nil; errorText = ""

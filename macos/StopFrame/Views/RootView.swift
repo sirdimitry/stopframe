@@ -13,6 +13,7 @@ struct RootView: View {
     @State private var exportTask: Task<Void,Never>?
     @State private var dropTarget = false
     @State private var exportErrors: [String] = []
+    @State private var didRevealImport = false
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
@@ -20,6 +21,14 @@ struct RootView: View {
                 Text("StopFrame").font(.title3.bold())
                 Text("\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0") · Native").font(.caption).foregroundStyle(Palette.textSecondary)
                 Spacer()
+                if appState.isImporting {
+                    HStack(spacing: 8) {
+                        ProgressView(value: Double(appState.importDone), total: Double(max(1, appState.importTotal))).frame(width: 80)
+                        Text("Загрузка \(appState.importDone)/\(appState.importTotal)").monospacedDigit()
+                        Button { appState.importTask?.cancel() } label: { Image(systemName: "xmark.circle") }
+                            .buttonStyle(.plain).help("Остановить загрузку; прочитанные файлы останутся")
+                    }.font(.caption).foregroundStyle(Palette.textSecondary)
+                }
                 Text("\(appState.videos.count) файлов · \(appState.frameCandidates.filter(\.included).count) кадров")
                     .font(.caption).foregroundStyle(Palette.textSecondary)
             }.padding(.horizontal,24).padding(.vertical,14).background(Palette.bgSurface)
@@ -72,7 +81,14 @@ struct RootView: View {
         }
         .sheet(isPresented: $isExporting) { ExportProgressView(done: exportDone,total: exportTotal,onCancel: { exportTask?.cancel() }) }
         .onChange(of: appState.isImporting) { _, importing in
-            if !importing, !appState.videos.isEmpty, appState.videoSources.isEmpty { selectedTab = .screenshots }
+            if importing { didRevealImport = false }
+            else if !didRevealImport, !appState.videos.isEmpty, appState.videoSources.isEmpty { selectedTab = .screenshots }
+        }
+        .onChange(of: appState.frameCandidates.count) { _, count in
+            if appState.isImporting, !didRevealImport, count > 0, appState.videoSources.isEmpty, selectedTab == .setup {
+                didRevealImport = true
+                selectedTab = .screenshots
+            }
         }
     }
     private func chooseFolder(title: String,at url: URL?) -> URL? {
@@ -83,7 +99,9 @@ struct RootView: View {
     }
     private func startExport(chooseDestination:Bool=false) {
         guard !isExporting else {return}
-        let pairs=appState.frameCandidates.filter(\.included).compactMap{c in appState.videos.first{$0.id==c.videoID}.map{(candidate:c,video:$0)}}
+        // Snapshot only the already imported items. Import may keep running.
+        let sourceByID = Dictionary(appState.videos.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let pairs=appState.frameCandidates.filter(\.included).compactMap{c in sourceByID[c.videoID].map{(candidate:c,video:$0)}}
         guard !pairs.isEmpty else{return}
         let sourceFolders:[VideoItem.ID:URL]
         do {sourceFolders=try ExportDestination.sourceFolders(videos:pairs.map(\.video))}

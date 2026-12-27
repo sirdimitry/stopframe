@@ -35,7 +35,7 @@ private struct ScreenshotsContentView: View {
                 ContentUnavailableView("Пока нет кадров",systemImage: "photo.on.rectangle.angled",description: Text("Запустите автоматический отбор, захватите кадр на временной шкале или добавьте фотографии."))
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                LazyVStack(alignment: .leading, spacing: 20) {
                     ForEach(viewModel.groupedCandidates, id: \.video.id) { group in
                         VStack(alignment: .leading, spacing: 8) {
                             Text(group.video.fileName)
@@ -72,7 +72,7 @@ private struct ScreenshotsContentView: View {
             if let id = detailCandidateID,
                let candidate = appState.frameCandidates.first(where: { $0.id == id }),
                let video = appState.videos.first(where: { $0.id == candidate.videoID }) {
-                FrameDetailDialog(candidateID: id, video: video)
+                FrameDetailDialog(candidateID: id, video: video, viewModel: viewModel)
             }
         }
     }

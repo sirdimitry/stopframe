@@ -9,6 +9,8 @@ final class AppState {
     var sessionID = UUID()
     var message = ""
     var isImporting = false
+    var importDone = 0
+    var importTotal = 0
     var importTask: Task<Void, Never>?
     var autoPickTask: Task<Void, Never>?
     var isAnalyzing = false
@@ -39,50 +41,84 @@ final class AppState {
     }
     func addVideoFile(url: URL) async { await importFiles([url]) }
     func addVideoFolder(url: URL) async {
+        guard !isImporting else { return }
         stopAnalysis()
         sessionID = UUID()
         videos.removeAll()
         frameCandidates.removeAll()
-        settingsStore.settings.lastVideoFolder = try? SecureBookmark(url: url)
         let granted = url.startAccessingSecurityScopedResource()
         defer { if granted { url.stopAccessingSecurityScopedResource() } }
-        let files = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles, .skipsPackageDescendants])?
-            .allObjects.compactMap { $0 as? URL }.filter { Self.supports($0) }.sorted { $0.path < $1.path } ?? []
-        await importFiles(files)
+        settingsStore.settings.lastVideoFolder = try? SecureBookmark(url: url)
+        await importFiles([url])
     }
-    static func supports(_ url: URL) -> Bool { VideoFileType.isVideoFile(url) || PhotoSource.extensions.contains(url.pathExtension.lowercased()) }
+    nonisolated static func supports(_ url: URL) -> Bool { VideoFileType.isVideoFile(url) || PhotoSource.extensions.contains(url.pathExtension.lowercased()) }
+
     func importFiles(_ urls: [URL]) async {
+        guard !isImporting else { return }
         let generation = sessionID
         isImporting = true
+        importDone = 0
+        importTotal = urls.count
         defer { if sessionID == generation { isImporting = false } }
+
+        // Resolving a security-scoped bookmark is an expensive system RPC.
+        // Resolve existing entries ONCE, off the main actor. All additions to
+        // this batch then use an O(1) standardized-URL set.
+        let existing = videos.map(\.bookmark)
+        var paths = await Task.detached {
+            Set(existing.compactMap { original -> URL? in
+                var bookmark = original
+                return try? bookmark.resolve().standardizedFileURL
+            })
+        }.value
+        guard generation == sessionID, !Task.isCancelled else { return }
+        await importBatch(urls, paths: &paths, generation: generation)
+    }
+
+    private func importBatch(_ urls: [URL], paths: inout Set<URL>, generation: UUID) async {
         for url in urls {
             guard !Task.isCancelled, generation == sessionID else { break }
-            if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
-                let granted = url.startAccessingSecurityScopedResource()
-                let found = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .skipsPackageDescendants])?.allObjects.compactMap { $0 as? URL }.filter { Self.supports($0) }.sorted { $0.path < $1.path } ?? []
-                await importFiles(found)
-                if granted { url.stopAccessingSecurityScopedResource() }
-                continue
-            }
-            guard Self.supports(url), !isAlreadyAdded(url) else { continue }
+            defer { if generation == sessionID { importDone += 1 } }
             let granted = url.startAccessingSecurityScopedResource()
             defer { if granted { url.stopAccessingSecurityScopedResource() } }
+            let isDirectory = await Task.detached {
+                (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+            }.value
+            guard generation == sessionID, !Task.isCancelled else { break }
+            if isDirectory {
+                let found = await Task.detached {
+                    FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles, .skipsPackageDescendants])?
+                        .allObjects.compactMap { $0 as? URL }.filter { Self.supports($0) }.sorted { $0.path < $1.path } ?? []
+                }.value
+                guard generation == sessionID, !Task.isCancelled else { break }
+                importTotal += found.count
+                await importBatch(found, paths: &paths, generation: generation)
+                continue
+            }
+            let path = url.standardizedFileURL
+            guard Self.supports(url), !paths.contains(path) else { continue }
             do {
-                let bookmark = try SecureBookmark(url: url)
                 let item: VideoItem
                 if PhotoSource.extensions.contains(url.pathExtension.lowercased()) {
-                    let size = try await Task.detached { try PhotoSource.size(url: url) }.value
-                    item = VideoItem(bookmark: bookmark, fileName: url.lastPathComponent, width: Int(size.width), height: Int(size.height), durationSeconds: 0, fps: 0, aspect: AspectClass.classify(width: Int(size.width), height: Int(size.height)))
+                    item = try await Task.detached {
+                        let bookmark = try SecureBookmark(url: url)
+                        let size = try PhotoSource.size(url: url)
+                        let width = Int(size.width), height = Int(size.height)
+                        return VideoItem(bookmark: bookmark, fileName: url.lastPathComponent, width: width, height: height, durationSeconds: 0, fps: 0, aspect: AspectClass.classify(width: width, height: height))
+                    }.value
                 } else {
+                    let bookmark = try await Task.detached { try SecureBookmark(url: url) }.value
                     let p = try await VideoProbe.probe(url: url)
                     item = VideoItem(bookmark: bookmark, fileName: url.lastPathComponent, width: p.width, height: p.height, durationSeconds: p.durationSeconds, fps: p.fps, aspect: AspectClass.classify(width: p.width, height: p.height))
                 }
                 guard generation == sessionID, !Task.isCancelled else { break }
+                paths.insert(path)
                 videos.append(item)
                 if item.isPhoto {
                     frameCandidates.append(FrameCandidate(videoID: item.id, frameIndex: 0, timestampSeconds: 0, origin: .photo, logoPlacement: placement(for: item)))
                 }
             } catch {
+                guard generation == sessionID, !Task.isCancelled else { break }
                 message = "Не удалось открыть «\(url.lastPathComponent)»: \(error.localizedDescription). Проверьте файл или выберите другой формат."
                 await StopFrameLogger.shared.error("import", message)
             }
@@ -123,12 +159,6 @@ final class AppState {
                 isAnalyzing = false
                 analysisStatus = "Готово: обработано \(analysisDone) из \(analysisTotal), найдено \(found) кадров. Результат в разделе «Кадры и экспорт»."
             }
-        }
-    }
-    private func isAlreadyAdded(_ url: URL) -> Bool {
-        videos.contains { video in
-            var bookmark = video.bookmark
-            return (try? bookmark.resolve().standardizedFileURL) == url.standardizedFileURL
         }
     }
 }

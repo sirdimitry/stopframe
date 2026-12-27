@@ -20,8 +20,17 @@ struct SourceSectionView: View {
                     .buttonStyle(.secondary)
                     .disabled(appState.videos.isEmpty)
             }
+            .disabled(appState.isImporting)
 
-            if appState.isImporting { ProgressView("Чтение файлов…") }
+            if appState.isImporting {
+                HStack {
+                    ProgressView(value: Double(appState.importDone), total: Double(max(1, appState.importTotal))) {
+                        Text("Чтение файлов… \(appState.importDone) / \(appState.importTotal)")
+                    }
+                    Button("Отмена") { appState.importTask?.cancel() }
+                        .buttonStyle(.secondary)
+                }
+            }
             Table(appState.videos, selection: $selection) {
                 TableColumn("Файл") { video in
                     Text(video.fileName)
@@ -48,13 +57,13 @@ struct SourceSectionView: View {
                         .allowsHitTesting(false)
                 }
             }
-            .onDeleteCommand { removeSelected() }
+            .onDeleteCommand { if !appState.isImporting { removeSelected() } }
+            .disabled(appState.isImporting)
 
             Text("Перетащите сюда файлы из Finder. Новая папка заменяет список и кадры; «Добавить файлы» дополняет сессию.")
                 .font(.caption)
                 .foregroundStyle(Palette.textSecondary)
         }
-        .disabled(appState.isImporting)
         .fileImporter(isPresented: $isPickingFolder, allowedContentTypes: [.folder]) { result in
             handleFolderPick(result)
         }
