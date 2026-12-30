@@ -130,6 +130,23 @@ struct CheckFailed: Error { let message: String }
         let explicit=await BatchExporter().run(candidates:[(frameA,videoA),(frameB,videoB)],settings:exportSettings,destinationFolder:common)
         var commonFolders:[URL]=[];for await event in explicit{if case .finished(let folders)=event{commonFolders=folders}}
         try check(commonFolders.count==1 && FileManager.default.fileExists(atPath:common.appendingPathComponent("logo/logo-a.png").path) && FileManager.default.fileExists(atPath:common.appendingPathComponent("logo/logo-b.png").path),"explicit common folder overrides source paths")
+        // User-selected common destination is the actual final directory.
+        let flat = root.appendingPathComponent("batch",isDirectory:true)
+        try FileManager.default.createDirectory(at:flat,withIntermediateDirectories:true)
+        let flatStream = await BatchExporter().run(candidates:[(frameA,videoA),(frameB,videoB),(frameA,videoA)],settings:exportSettings,destinationFolder:flat,createLogoSubfolder:false)
+        var flatFolders:[URL]=[],flatFailures=0,flatDone=0
+        for await event in flatStream {
+            if case .finished(let folders)=event {flatFolders=folders}
+            if case .failure=event {flatFailures += 1}
+            if case .progress(let done,_)=event {flatDone=done}
+        }
+        try check(flatFolders.count==1 && ExportDestination.same(flatFolders[0],flat) && flatFailures==0 && flatDone==3,"single chosen directory for mixed sources")
+        try check((try FileManager.default.contentsOfDirectory(atPath:flat.path)).count==3 && !FileManager.default.fileExists(atPath:flat.appendingPathComponent("logo").path),"no hidden logo subdirectory; collisions keep both copies")
+        var savedFolderSettings=Settings.empty
+        savedFolderSettings.lastExportFolder=try SecureBookmark(url:flat)
+        var restoredFolderSettings=try JSONDecoder().decode(Settings.self,from:JSONEncoder().encode(savedFolderSettings))
+        let restoredFolder=try restoredFolderSettings.lastExportFolder?.resolve()
+        try check(restoredFolder.map{ExportDestination.same($0,flat)}==true,"remember chosen destination across settings reload")
         try check(!ExportDestination.covers(grant:sourceA,target:root.appendingPathComponent("source-AB")),"scope coverage requires whole path components")
         let symlinkBase=root.appendingPathComponent("symlink-base",isDirectory:true);try FileManager.default.createDirectory(at:symlinkBase,withIntermediateDirectories:true);try FileManager.default.createSymbolicLink(at:symlinkBase.appendingPathComponent("logo"),withDestinationURL:sourceA)
         var rejectedLink=false;do{_ = try await FrameExporter.export(candidate:frameA,video:videoA,settings:exportSettings,destinationFolder:symlinkBase)}catch{rejectedLink=true}
@@ -200,6 +217,13 @@ struct CheckFailed: Error { let message: String }
         let videoCandidate = FrameCandidate(videoID: mkvSource.id,frameIndex: 20,timestampSeconds: 2,origin: .manual,logoPlacement: LogoPlacement(slotKey: key))
         let videoOutput = try await FrameExporter.export(candidate: videoCandidate,video: mkvSource,settings: exportSettings,destinationFolder: root)
         try check(videoOutput.deletingLastPathComponent().lastPathComponent == "logo","video export into logo subfolder")
+        let mixedDirect=await BatchExporter().run(candidates:[(frameA,videoA),(frameB,videoB),(videoCandidate,mkvSource)],settings:exportSettings,destinationFolder:flat,createLogoSubfolder:false)
+        var mixedDirectFolders:[URL]=[],mixedDirectFailures=0
+        for await event in mixedDirect {
+            if case .finished(let folders)=event {mixedDirectFolders=folders}
+            if case .failure=event {mixedDirectFailures += 1}
+        }
+        try check(mixedDirectFolders.count==1 && ExportDestination.same(mixedDirectFolders[0],flat) && mixedDirectFailures==0 && (try FileManager.default.contentsOfDirectory(atPath:flat.path)).count==6,"video and photos from separate source folders share exact destination")
         func picks(_ source: VideoItem,_ count: Int) async -> [FrameCandidate] {
             var result: [FrameCandidate] = []
             let stream = await AutoPickEngine().run(videos: [source],targetCount: count)

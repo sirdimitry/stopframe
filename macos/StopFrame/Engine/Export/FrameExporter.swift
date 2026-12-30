@@ -16,7 +16,7 @@ enum FrameExportError: LocalizedError {
 }
 
 enum FrameExporter {
-    static func export(candidate: FrameCandidate, video: VideoItem, settings: Settings, destinationFolder: URL) async throws -> URL {
+    static func export(candidate: FrameCandidate, video: VideoItem, settings: Settings, destinationFolder: URL, createLogoSubfolder: Bool = true) async throws -> URL {
         var bookmark = video.bookmark
         let sourceURL = try bookmark.resolve()
         let granted = sourceURL.startAccessingSecurityScopedResource()
@@ -29,7 +29,7 @@ enum FrameExporter {
         let ext = settings.exportFormat == .png ? "png" : "jpg"
         let prefix = settings.exportPrefix.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/",with: "_").replacingOccurrences(of: "\\",with: "_")
         let fileName: String
-        let folder = ExportDestination.logoFolder(in:destinationFolder)
+        let folder = createLogoSubfolder ? ExportDestination.logoFolder(in:destinationFolder) : destinationFolder.standardizedFileURL
         if video.isPhoto {
             let p = prefix.isEmpty ? "logo" : prefix
             let stem = sourceURL.deletingPathExtension().lastPathComponent

@@ -6,11 +6,11 @@ enum ExportEvent: Sendable {
     case finished(destinationFolders: [URL])
 }
 actor BatchExporter {
-    func run(candidates: [(candidate: FrameCandidate,video: VideoItem)],settings: Settings,destinationFolder: URL) -> AsyncStream<ExportEvent> {
+    func run(candidates: [(candidate: FrameCandidate,video: VideoItem)],settings: Settings,destinationFolder: URL,createLogoSubfolder: Bool = true) -> AsyncStream<ExportEvent> {
         let folders=Dictionary(candidates.map{($0.video.id,destinationFolder)},uniquingKeysWith:{a,_ in a})
-        return run(candidates:candidates,settings:settings,destinationFolders:folders)
+        return run(candidates:candidates,settings:settings,destinationFolders:folders,createLogoSubfolder:createLogoSubfolder)
     }
-    func run(candidates: [(candidate: FrameCandidate,video: VideoItem)],settings: Settings,destinationFolders: [VideoItem.ID:URL]) -> AsyncStream<ExportEvent> {
+    func run(candidates: [(candidate: FrameCandidate,video: VideoItem)],settings: Settings,destinationFolders: [VideoItem.ID:URL],createLogoSubfolder: Bool = true) -> AsyncStream<ExportEvent> {
         AsyncStream { continuation in
             let task = Task {
                 var done = 0
@@ -19,7 +19,7 @@ actor BatchExporter {
                     if Task.isCancelled { break }
                     do {
                         guard let base=destinationFolders[video.id] else {throw FrameExportError.writeFailed}
-                        let output=try await FrameExporter.export(candidate:candidate,video:video,settings:settings,destinationFolder:base)
+                        let output=try await FrameExporter.export(candidate:candidate,video:video,settings:settings,destinationFolder:base,createLogoSubfolder:createLogoSubfolder)
                         let folder=output.deletingLastPathComponent().standardizedFileURL
                         if !written.contains(folder){written.append(folder)}
                     } catch is CancellationError { break }

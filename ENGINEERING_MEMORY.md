@@ -1,0 +1,8 @@
+# StopFrame engineering memory
+
+## SF-001 — 2026-12-30 — single destination for a whole export
+- Observed (0.1.4, commit 0d03b0e + b6a05f5): an 83-frame batch from six source folders triggered separate folder authorization prompts; the alternate menu item was obscured by the primary button style. Export succeeded but made six logo folders, contrary to the new explicit one-folder requirement.
+- Cause: RootView default primaryAction called per-source export; it resolved all source parents and required write grants. The lower-level exporter already supported a common base but always appended logo.
+- Fix: replace ambiguous split action with a single native directory chooser, one selected output folder for all included frames. Remember the scoped bookmark as the next chooser's starting directory, without silently redirecting. Save directly to selection, no automatic subfolder. Preserve source access, app sandbox, collision protection, settings and legacy testable engine behavior; no broad disk grant.
+- Verified: Xcode Release build 0.1.5 succeeded; nested app signature verified with unchanged bundle identifier and sandbox entitlement. 68 isolated integration checks passed (legacy settings, mixed video/photo from separate sources directly into one folder, exact filename collisions, no hidden subfolder, bookmark persistence, image quality, originals unchanged). Native chooser compiled; actual live session UI not restarted/tested pending finish of user work.
+- Existing app remains running until safe to replace; existing 83 outputs identified from filesystem metadata, not changed by the code fix.

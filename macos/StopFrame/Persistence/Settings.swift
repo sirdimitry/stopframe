@@ -10,6 +10,7 @@ struct Settings: Codable, Equatable {
     var lastVideoFolder: SecureBookmark?
     // Optional for decoding all existing settings without resetting them.
     var exportFolderGrants: [SecureBookmark]?
+    var lastExportFolder: SecureBookmark?
     var logosFolder: SecureBookmark?
     var exportFormat: ExportFormat = .png
     var jpegQuality: Int = 95
