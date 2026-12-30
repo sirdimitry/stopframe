@@ -147,6 +147,32 @@ struct CheckFailed: Error { let message: String }
         var restoredFolderSettings=try JSONDecoder().decode(Settings.self,from:JSONEncoder().encode(savedFolderSettings))
         let restoredFolder=try restoredFolderSettings.lastExportFolder?.resolve()
         try check(restoredFolder.map{ExportDestination.same($0,flat)}==true,"remember chosen destination across settings reload")
+        // Regression for large real-world batches: 30 folders, 83 selected
+        // frames, deliberately identical source names to stress collisions.
+        let largeBatchDir=root.appendingPathComponent("one-destination-83",isDirectory:true)
+        try FileManager.default.createDirectory(at:largeBatchDir,withIntermediateDirectories:true)
+        var largePairs:[(candidate:FrameCandidate,video:VideoItem)]=[]
+        var largeSourceDirs:[URL]=[]
+        for index in 0..<30 {
+            let directory=root.appendingPathComponent("batch-source-\(index)",isDirectory:true)
+            try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+            let input=directory.appendingPathComponent("same-name.png")
+            try FileManager.default.copyItem(at:photo,to:input)
+            largeSourceDirs.append(directory)
+            var v=source;v.id=UUID();v.bookmark=try SecureBookmark(url:input);v.fileName="same-name.png"
+            for _ in 0..<(index<23 ? 3 : 2) {
+                var f=candidate;f.id=UUID();f.videoID=v.id;largePairs.append((f,v))
+            }
+        }
+        let largeBatch=await BatchExporter().run(candidates:largePairs,settings:exportSettings,destinationFolder:largeBatchDir,createLogoSubfolder:false)
+        var largeWritten:[URL]=[],largeFailures=0,largeDone=0
+        for await event in largeBatch {
+            if case .finished(let folders)=event {largeWritten=folders}
+            if case .failure=event {largeFailures+=1}
+            if case .progress(let done,_)=event {largeDone=done}
+        }
+        let largeFiles=try FileManager.default.contentsOfDirectory(at:largeBatchDir,includingPropertiesForKeys:nil)
+        try check(largePairs.count==83 && largeDone==83 && largeFailures==0 && largeWritten.count==1 && ExportDestination.same(largeWritten[0],largeBatchDir) && largeFiles.count==83 && Set(largeFiles.map(\.lastPathComponent)).count==83 && largeSourceDirs.allSatisfy{!FileManager.default.fileExists(atPath:$0.appendingPathComponent("logo").path)},"83 exports across 30 source folders in exactly one destination, no source output")
         try check(!ExportDestination.covers(grant:sourceA,target:root.appendingPathComponent("source-AB")),"scope coverage requires whole path components")
         let symlinkBase=root.appendingPathComponent("symlink-base",isDirectory:true);try FileManager.default.createDirectory(at:symlinkBase,withIntermediateDirectories:true);try FileManager.default.createSymbolicLink(at:symlinkBase.appendingPathComponent("logo"),withDestinationURL:sourceA)
         var rejectedLink=false;do{_ = try await FrameExporter.export(candidate:frameA,video:videoA,settings:exportSettings,destinationFolder:symlinkBase)}catch{rejectedLink=true}
